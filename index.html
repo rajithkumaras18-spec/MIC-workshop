@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrganLab – gesture-controlled anatomy viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:wght@500;600&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#ece9e2;--ink:#1b2a29;--muted:#566563;--line:#cfcbc0;--stage:#0b1517;--accent:#c4473a;--ok:#1f7a58;--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:'Instrument Sans',system-ui,sans-serif;background:var(--stage);color:var(--ink);display:flex;overflow:hidden}
+::selection{background:var(--accent);color:#fff}
+#side{width:330px;flex:none;background:var(--paper);padding:22px 20px;overflow:auto;display:flex;flex-direction:column;gap:20px;scrollbar-color:var(--line) transparent}
+h1{font:600 28px 'Newsreader',Georgia,serif;letter-spacing:-.015em;line-height:1.1}
+.sub{color:var(--muted);font-size:13px;margin-top:4px}
+button{font:500 14px 'Instrument Sans',system-ui,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:6px;padding:9px 10px;cursor:pointer;transition:background .15s var(--ease),border-color .15s var(--ease),transform .12s var(--ease)}
+button:hover{border-color:var(--ink)}
+button:active{transform:scale(.97)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.organs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.organs button{text-align:left;display:flex;align-items:center;gap:9px}
+.organs i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.25) inset}
+#cambtn{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;padding:12px}
+#cambtn[aria-pressed=true]{background:var(--ink);border-color:var(--ink)}
+#status{font-size:13px;color:var(--muted);min-height:36px;line-height:1.4}
+#status b{color:var(--ok)}
+#info h2{font:600 24px 'Newsreader',Georgia,serif;margin-bottom:6px;text-wrap:balance}
+#info p{font-size:14px;line-height:1.55;margin-bottom:10px;max-width:62ch}
+#info ul{padding-left:18px;font-size:13px;line-height:1.55;color:var(--muted)}
+#info.in{animation:up .28s var(--ease)}
+@keyframes up{from{opacity:0;transform:translateY(6px)}}
+.row{display:flex;gap:6px}.row button{flex:1}
+.guide{border-top:1px solid var(--line);padding-top:14px;font-size:13px;line-height:1.5}
+.guide dt{font-weight:600;margin-top:8px}.guide dd{color:var(--muted)}
+.note{font-size:12px;color:var(--muted);line-height:1.4}
+#stage{flex:1;position:relative;background:radial-gradient(ellipse at 50% 42%,#1c3a40,#0b1517 72%);overflow:hidden}
+canvas#gl{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas#gl:active{cursor:grabbing}
+.pin{position:absolute;left:0;top:0;font-size:12px;font-weight:500;color:#eef5f1;background:rgba(11,21,23,.74);padding:3px 8px 3px 17px;border-radius:4px;pointer-events:none;white-space:nowrap;transition:opacity .15s var(--ease);will-change:transform}
+.pin::before{content:"";position:absolute;left:6px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#ff8a78}
+#pins.off{display:none}
+#camwrap{position:absolute;right:14px;bottom:14px;width:200px;height:150px;display:none;transform:scaleX(-1);border:2px solid var(--accent);border-radius:8px;overflow:hidden;background:#000}
+#camwrap video,#camwrap canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#hint{position:absolute;left:16px;bottom:14px;color:#9db5b0;font-size:13px}
+@media(max-width:760px){body{flex-direction:column-reverse}#side{width:100%;max-height:50vh;padding:16px;gap:14px}#stage{min-height:50vh}#camwrap{width:130px;height:98px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<aside id="side">
+  <div><h1>OrganLab</h1><p class="sub">Explore organs in 3D with your hands</p></div>
+  <div class="organs" id="organs" role="group" aria-label="Choose organ"></div>
+  <button id="cambtn" aria-pressed="false">Start hand control</button>
+  <div id="status" aria-live="polite">Camera is off. Drag to rotate, scroll or pinch to zoom.</div>
+  <section id="info"></section>
+  <div class="row"><button id="reset">Reset view</button><button id="xray" aria-pressed="false">X-ray</button><button id="lbl" aria-pressed="true">Labels</button></div>
+  <dl class="guide">
+    <dt>One open hand</dt><dd>Move it to rotate the organ.</dd>
+    <dt>Fist</dt><dd>Hold the organ still.</dd>
+    <dt>Two hands</dt><dd>Spread apart to zoom in, bring together to zoom out.</dd>
+  </dl>
+  <p class="note">Procedurally modelled for teaching, not a scan. Figures are typical adult values.</p>
+</aside>
+<main id="stage">
+  <canvas id="gl"></canvas>
+  <div id="pins"></div>
+  <div id="hint">Drag to rotate · scroll or pinch to zoom</div>
+  <div id="camwrap"><video id="cam" playsinline muted></video><canvas id="ov" width="640" height="480"></canvas></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+const $=id=>document.getElementById(id),V=THREE.Vector3,RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stage=$('stage'),cv=$('gl');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(42,1,.1,100);
+/* studio environment: three soft light panels baked into reflections */
+{const pm=new THREE.PMREMGenerator(renderer),es=new THREE.Scene();es.background=new THREE.Color(0x1d3338);
+ const P=(c,i,x,y,z,w,h)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(i),side:2}));m.position.set(x,y,z);m.lookAt(0,0,0);es.add(m)};
+ P(0xffffff,7,4,6,7,6,4);P(0xbfe0ff,3.5,-7,2,3,4,7);P(0xffd6bd,3,0,-6,5,8,3);P(0xffffff,2,0,2,-8,8,5);
+ scene.environment=pm.fromScene(es,.03).texture}
+const key=new THREE.DirectionalLight(0xfff2e6,.9);key.position.set(3,5,6);scene.add(key);
+scene.add(new THREE.AmbientLight(0x88aaa8,.25));
+const root=new THREE.Group();scene.add(root);
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w/h<.9?60:42;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);
+
+/* ---------- procedural helpers ---------- */
+let _s=11;const rnd=()=>(_s=_s*16807%2147483647)/2147483647;
+const sm=t=>t*t*(3-2*t),cl01=x=>Math.max(0,Math.min(1,x));
+function noiseTex(freq,oct=4){
+  const N=256,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d'),im=x.createImageData(N,N);
+  const L=[];for(let o=0;o<oct;o++){const n=freq<<o;L.push({n,v:Array.from({length:n*n},Math.random)})}
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){let a=0,w=1,t=0;
+    for(const l of L){const u=i/N*l.n,v=j/N*l.n,i0=Math.floor(u),j0=Math.floor(v),fu=sm(u-i0),fv=sm(v-j0),g=(p,q)=>l.v[(q%l.n)*l.n+p%l.n];
+      a+=w*(g(i0,j0)*(1-fu)*(1-fv)+g(i0+1,j0)*fu*(1-fv)+g(i0,j0+1)*(1-fu)*fv+g(i0+1,j0+1)*fu*fv);t+=w;w*=.5}
+    const k=Math.round(a/t*255),p=(j*N+i)*4;im.data[p]=im.data[p+1]=im.data[p+2]=k;im.data[p+3]=255}
+  x.putImageData(im,0,0);const T=new THREE.CanvasTexture(c);T.wrapS=T.wrapT=THREE.RepeatWrapping;return T}
+const BT={};const bump=f=>BT[f]||(BT[f]=noiseTex(f));
+function tissue(c,o={}){return new THREE.MeshPhysicalMaterial({color:new THREE.Color(c).convertSRGBToLinear(),roughness:o.r??.55,clearcoat:(o.cc??.6)*.5,clearcoatRoughness:.35,envMapIntensity:.5,bumpMap:bump(o.bf||6),bumpScale:(o.bs??1.5)*.12,vertexColors:!!o.vc})}
+function blob(g,r,c,pos=[0,0,0],o={}){
+  const geo=new THREE.SphereGeometry(1,o.w||128,o.h||80),p=geo.attributes.position,v=new V(),cl=o.sh?new Float32Array(p.count*3):null;
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const s=o.fn?o.fn(v):1;v.multiplyScalar(s);p.setXYZ(i,v.x*r[0],v.y*r[1],v.z*r[2]);
+    if(cl){const k=Math.min(1.1,Math.max(.45,1+(s-1)*o.sh));cl[i*3]=cl[i*3+1]=cl[i*3+2]=k}}
+  if(cl)geo.setAttribute('color',new THREE.BufferAttribute(cl,3));
+  geo.computeVertexNormals();
+  const m=new THREE.Mesh(geo,tissue(c,{...o,vc:!!cl}));m.position.set(...pos);if(o.rot)m.rotation.set(...o.rot);g.add(m);return m}
+function tube(g,pts,r,c,o={}){
+  const cv=new THREE.CatmullRomCurve3(pts.map(p=>p.isVector3?p:new V(...p)));
+  const m=new THREE.Mesh(new THREE.TubeGeometry(cv,o.n||40,r,o.rs||14,false),tissue(c,{bs:.4,bf:3,r:.38,cc:.85}));g.add(m);
+  for(const t of[0,1]){const s=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),m.material);s.position.copy(cv.getPoint(t));g.add(s)}return m}
+function tree(g,o,d,len,r,depth,c,sp=.62){
+  const e=o.clone().addScaledVector(d,len),m=o.clone().lerp(e,.5).add(new V(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(len*.3));
+  tube(g,[o,m,e],r,c,{n:8,rs:7});if(depth<=0)return;
+  const ax=new V().crossVectors(d,new V(rnd()-.5,rnd()-.5,rnd()-.5)).normalize();
+  for(const s of[-1,1])tree(g,e,d.clone().applyAxisAngle(ax,s*sp*(.7+rnd()*.6)).normalize(),len*.74,r*.72,depth-1,c,sp)}
+const ring=(g,x,y,z,R,r,c,rx=Math.PI/2)=>{const m=new THREE.Mesh(new THREE.TorusGeometry(R,r,10,28),tissue(c,{bs:.3}));m.position.set(x,y,z);m.rotation.x=rx;g.add(m);return m};
+
+/* ---------- organs ---------- */
+const RED=0xc9423e,BLUE=0x4f78b5;
+const ORGANS={
+heart:{name:'Heart',c:'#b23a3a',
+ desc:'A four-chambered muscular pump. The right side sends oxygen-poor blood to the lungs; the left side sends oxygen-rich blood to the whole body through the aorta.',
+ facts:['Beats about 100,000 times a day','Pumps roughly 5 litres of blood per minute at rest','Weighs about 250–350 g in adults'],
+ labels:[['Aortic arch',.8,1.75,-.25],['Pulmonary trunk',0,1.35,.4],['Right atrium',-.95,.45,.25],['Right ventricle',-.5,-.5,.75],['Left ventricle',.6,-.4,.7],['Left anterior descending artery',.02,.1,.82]],
+ build(){const g=new THREE.Group(),b=new THREE.Group();g.add(b);
+  const apex=v=>{if(v.y<0){const k=1+v.y*.38;v.x*=k;v.z*=k}return 1+.012*Math.sin(14*v.x+9*v.y)};
+  blob(b,[.88,1.3,.8],0xb23a3a,[.25,-.1,0],{fn:apex,rot:[0,0,-.38],bs:2.2});
+  blob(b,[.72,1.08,.6],0xa23030,[-.5,-.1,.3],{fn:apex,rot:[0,0,.22],bs:2.2});
+  blob(b,[.5,.62,.46],0x8c2a2e,[-.95,.5,-.05]);blob(b,[.3,.34,.24],0x8c2a2e,[-.65,1.0,.3],{rot:[0,0,.6]});
+  blob(b,[.46,.42,.42],0x8c2a2e,[.6,.8,-.5]);blob(b,[.28,.32,.24],0x9a3030,[.95,.78,.3],{rot:[0,0,-.4]});
+  tube(b,[[.15,.8,.0],[.1,1.45,-.05],[.35,1.95,-.15],[.85,1.75,-.25],[1.05,1.2,-.35],[1.05,.2,-.4]],.25,0xd9605a);
+  tube(b,[[.2,1.75,-.1],[.15,2.4,-.1]],.1,0xd9605a);tube(b,[[.4,1.9,-.15],[.4,2.5,-.15]],.085,0xd9605a);tube(b,[[.6,1.9,-.2],[.85,2.4,-.15]],.09,0xd9605a);
+  tube(b,[[-.15,.75,.4],[-.2,1.3,.4],[.15,1.7,.1]],.23,0x6f93cc);tube(b,[[.15,1.7,.1],[.6,1.55,-.1],[1.1,1.35,-.15]],.12,0x6f93cc);tube(b,[[.15,1.7,.0],[-.4,1.7,-.2],[-1.0,1.35,-.15]],.12,0x6f93cc);
+  tube(b,[[-.95,1.0,-.05],[-.95,2.3,-.15]],.18,BLUE);tube(b,[[-.95,.0,-.1],[-.95,-1.2,-.2]],.18,BLUE);
+  tube(b,[[-.05,.78,.6],[.0,.2,.8],[.12,-.5,.76],[.2,-1.1,.5]],.05,0xe05a52,{n:60,rs:8});
+  tube(b,[[-.6,.85,.4],[-1.15,.4,.35],[-1.25,-.3,.4],[-.9,-.85,.5]],.05,0xe05a52,{n:60,rs:8});
+  tube(b,[[.5,.65,.55],[.6,.1,.65],[.5,-.6,.6]],.045,0x5b7fc0,{n:50,rs:8});
+  g.userData.anim=t=>{const k=RM?0:1,s=1+k*.035*(Math.pow(Math.max(0,Math.sin(t*6)),8)+.6*Math.pow(Math.max(0,Math.sin(t*6-1.1)),8));b.scale.setScalar(s)};return g}},
+lungs:{name:'Lungs',c:'#d89aa0',
+ desc:'Two spongy organs that swap oxygen and carbon dioxide with the blood. Air runs down the trachea and branches again and again into the bronchial tree.',
+ facts:['Right lung has 3 lobes, left lung has 2','Roughly 300–500 million alveoli across both lungs','Adults breathe about 12–20 times a minute at rest'],
+ labels:[['Trachea',0,1.9,.2],['Right upper lobe',-1.35,1.1,.5],['Right middle lobe',-1.45,-.1,.6],['Right lower lobe',-1.3,-1.1,.2],['Left upper lobe',1.35,.9,.5],['Left lower lobe',1.4,-.9,.4]],
+ build(){const g=new THREE.Group(),b=new THREE.Group(),c=0xd89aa0,o={sh:3,bf:10,bs:1.8};g.add(b);
+  const lung=(f,s,rx,ry)=>v=>{v.x*=1+.0;return 1+.02*Math.sin(11*v.x+8*v.y+5*v.z)-.12*Math.exp(-Math.pow((v.x*s-.95)/.35,2))*(v.y<.3?1:0)};
+  blob(b,[.9,.95,.62],c,[-1.35,.9,0],{...o,fn:lung(0,-1)});blob(b,[.82,.5,.55],c,[-1.3,-.05,.18],{...o,fn:lung(0,-1)});blob(b,[.88,.95,.66],c,[-1.25,-.95,-.2],{...o,fn:lung(0,-1)});
+  blob(b,[.85,1.05,.62],c,[1.35,.75,0],{...o,fn:lung(0,1)});blob(b,[.85,1.1,.66],c,[1.3,-.85,-.15],{...o,fn:lung(0,1)});
+  tube(b,[[0,2.5,0],[0,.95,0]],.2,0xe9d9cc);for(let i=0;i<12;i++)ring(b,0,2.4-i*.12,0,.2,.035,0xf4e8dd);
+  rnd();_s=5;tree(b,new V(0,.95,0),new V(-.7,-.7,0).normalize(),.7,.12,5,0xf0e2d6);tree(b,new V(0,.95,0),new V(.7,-.7,0).normalize(),.7,.12,5,0xf0e2d6);
+  g.userData.anim=t=>{const k=RM?0:1;b.scale.set(1+k*.035*Math.sin(t*1.6),1+k*.03*Math.sin(t*1.6),1+k*.02*Math.sin(t*1.6))};return g}},
+brain:{name:'Brain',c:'#e8a9b5',
+ desc:'The control centre of the nervous system. The cerebrum handles thought and senses, the cerebellum balance and coordination, and the brainstem basic life functions.',
+ facts:['About 86 billion neurons','Weighs roughly 1.3–1.4 kg','Uses about 20% of the body’s energy at rest'],
+ labels:[['Frontal lobe',0,.5,1.35],['Parietal lobe',0,1.05,-.2],['Occipital lobe',0,.2,-1.5],['Temporal lobe',1.2,-.5,.3],['Cerebellum',0,-.85,-1.45],['Brainstem',0,-1.7,-.5]],
+ build(){const g=new THREE.Group();g.position.y=.4;
+  const gy=v=>{const n=Math.sin(8*v.x+4*Math.sin(6*v.y))*Math.sin(8*v.y+4*Math.sin(6*v.z))*Math.sin(8*v.z+4*Math.sin(6*v.x));
+   let s=1+.055*n+.02*Math.sin(21*v.x+9*v.z)*Math.sin(19*v.y);
+   if(v.y>-.2)s-=.22*Math.exp(-v.x*v.x/.012);
+   s-=.1*Math.exp(-Math.pow((v.y+.1)/.12,2))*cl01((Math.abs(v.x)-.6)*4)*(v.z>-.3?1:0);
+   if(v.y<-.5)v.y*=.78;return s};
+  blob(g,[1.25,1,1.5],0xe8a9b5,[0,0,0],{fn:gy,sh:5,w:200,h:130,bf:12,bs:.8,r:.55});
+  blob(g,[.75,.4,.58],0xc98b86,[0,-.88,-1.1],{fn:v=>1+.04*Math.sin(v.y*42),sh:4,bs:.6});
+  blob(g,[.34,.3,.3],0xe7c4b0,[0,-.9,-.35]);tube(g,[[0,-1,-.4],[0,-1.5,-.55],[0,-1.95,-.7]],.22,0xe7c4b0);
+  g.userData.anim=null;return g}},
+stomach:{name:'Stomach',c:'#db8f7d',
+ desc:'A J-shaped muscular sac. It churns food with acid and enzymes into a thick liquid called chyme before passing it to the small intestine.',
+ facts:['Holds about 1–1.5 litres when moderately full','Gastric acid is around pH 1.5–3.5','Food usually stays for 2–4 hours'],
+ labels:[['Esophagus',.6,2.0,-.05],['Fundus',.95,1.35,.1],['Body',.9,.1,.65],['Greater curvature',1.1,-.9,.3],['Antrum',-1.1,-1.35,.35],['Pylorus',-2.15,-1.05,.2],['Duodenum',-2.6,-.4,.15]],
+ build(){const g=new THREE.Group(),c=0xdb8f7d;
+  blob(g,[1,1.4,.72],c,[.35,-.1,0],{rot:[0,0,-.5],fn:v=>1+.015*Math.sin(16*v.x+11*v.y)-.1*Math.exp(-Math.pow((v.x+.8)/.3,2))*(v.y>-.2?1:0),bf:8,bs:1.4});
+  blob(g,[.65,.6,.55],c,[.9,1.05,-.05],{bs:1.4});
+  tube(g,[[-.45,-1.05,0],[-1,-1.6,.05],[-1.7,-1.45,.05],[-2.15,-1.05,0]],.34,0xd98771,{n:50,rs:20});
+  ring(g,-2.15,-1.05,0,.27,.09,0xb86454,0);
+  tube(g,[[-2.15,-1.05,0],[-2.6,-.8,0],[-2.7,-.2,-.05]],.22,0xd8a07e);
+  tube(g,[[.6,2.5,-.05],[.65,1.7,-.05],[.6,.95,0]],.18,0xc67a68);
+  return g}},
+liver:{name:'Liver',c:'#8a4631',
+ desc:'The largest internal organ. It filters blood from the gut, stores energy, makes bile for digesting fats and processes many substances.',
+ facts:['Weighs about 1.4–1.6 kg in adults','Can regrow after part of it is removed','The green gallbladder stores bile beneath it'],
+ labels:[['Right lobe',-1.3,.25,.95],['Left lobe',1.7,.35,.55],['Gallbladder',-.3,-1.1,.7],['Inferior vena cava',.2,.9,-.75],['Portal vein',.4,-.5,-.3]],
+ build(){const g=new THREE.Group(),c=0x8a4631;
+  blob(g,[2.1,1.05,1.05],c,[-.6,0,0],{rot:[0,0,.1],fn:v=>1-.25*cl01(v.x-.2)*(1+.4*v.y)+.01*Math.sin(9*v.x+7*v.z),bf:5,bs:.9,cc:.8});
+  blob(g,[1.2,.6,.75],c,[1.35,.3,.05],{rot:[0,0,.3],bf:5,bs:.9,cc:.8});
+  blob(g,[.3,.55,.26],0x4a8a4f,[-.35,-1.0,.5],{rot:[.2,0,.2],cc:1});
+  tube(g,[[-.3,-.6,.5],[-.1,-.2,.4],[.1,.0,.3]],.05,0x8cae5a);tube(g,[[.1,-.1,.35],[.35,-.5,.3],[.5,-1,.1]],.065,0x8cae5a);
+  tube(g,[[.1,1.5,-.7],[.15,.4,-.7],[.1,-1.4,-.75]],.17,BLUE);tube(g,[[.6,-.9,-.1],[.35,-.5,-.25],[.1,-.1,-.3],[-.5,.1,-.2]],.1,0x7a68b0);tube(g,[[.5,-.95,0],[.3,-.55,-.1],[.0,-.15,-.15],[-.6,0,-.05]],.045,0xe05a52);
+  return g}},
+kidneys:{name:'Kidneys',c:'#8c3b34',
+ desc:'Two bean-shaped organs that filter waste and extra water from the blood to make urine, and help control blood pressure and salt balance.',
+ facts:['Each has about 1 million filtering units (nephrons)','Together they filter around 180 litres of fluid a day','Each is about 11 cm long'],
+ labels:[['Right kidney',-1.5,.1,.55],['Left kidney',1.5,.3,.55],['Renal pelvis',.85,-.1,.1],['Ureter',.5,-1.4,0],['Adrenal gland',1.1,1.45,-.1],['Aorta',.05,.6,-.2]],
+ build(){const g=new THREE.Group();
+  tube(g,[[.05,2,-.25],[.05,-2.4,-.25]],.15,0xd9605a);tube(g,[[-.3,2,-.3],[-.3,-2.4,-.3]],.19,BLUE);
+  for(const s of[-1,1]){const k=new THREE.Group();k.scale.x=s;k.position.set(s*1.5,s>0?.3:.05,0);g.add(k);
+   blob(k,[.58,1.0,.46],0x8c3b34,[0,0,0],{fn:v=>1-.55*Math.exp(-(Math.pow((v.x-.95)/.4,2)+Math.pow(v.y/.34,2)+Math.pow(v.z/.55,2)))+.008*Math.sin(15*v.y),bf:9,bs:1,cc:.9});
+   blob(k,[.28,.35,.2],0xe4c28a,[-.45,-.05,.0]);
+   blob(k,[.42,.22,.28],0xd6b25e,[-.05,1.15,-.05],{rot:[0,0,.3]});
+   tube(k,[[-.5,-.1,0],[-.5,-1.1,0],[-.75,-2.3,.0]].map(p=>[-p[0]*0+p[0],p[1],p[2]]),.06,0xe5c07b);
+   tube(k,[[-.55,.12,.05],[-1.0,.3,-.1],[-1.3,.1,-.25]],.08,0xd9605a);tube(k,[[-.55,-.06,-.05],[-1.0,-.05,-.2],[-1.4,-.1,-.3]],.11,BLUE)}
+  return g}}
+};
+
+/* ---------- state, labels, loop ---------- */
+const cur={rx:.15,ry:.5,z:7.8},tgt={rx:.15,ry:.5,z:7.8},clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let group=null,curId='heart',xray=false,showPins=true,pop=0;
+function applyXray(){root.traverse(o=>{if(o.material){o.material.transparent=xray;o.material.opacity=xray?.38:1;o.material.depthWrite=!xray}})}
+function show(id){
+  const o=ORGANS[id];curId=id;if(group)root.remove(group);
+  _s=11;group=o.build();root.add(group);applyXray();pop=1;
+  const info=$('info');info.innerHTML=`<h2>${o.name}</h2><p>${o.desc}</p><ul>${o.facts.map(x=>`<li>${x}</li>`).join('')}</ul>`;info.classList.remove('in');void info.offsetWidth;info.classList.add('in');
+  $('pins').innerHTML=o.labels.map(l=>`<span class="pin">${l[0]}</span>`).join('');
+  document.querySelectorAll('#organs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===id))}
+for(const id in ORGANS){const b=document.createElement('button');b.dataset.id=id;b.style.setProperty('--c',ORGANS[id].c);b.innerHTML=`<i></i>${ORGANS[id].name}`;b.setAttribute('aria-pressed','false');b.onclick=()=>show(id);$('organs').appendChild(b)}
+$('reset').onclick=()=>{tgt.rx=.15;tgt.ry=.5;tgt.z=7.8};
+$('xray').onclick=e=>{xray=!xray;e.currentTarget.setAttribute('aria-pressed',xray);applyXray()};
+$('lbl').onclick=e=>{showPins=!showPins;e.currentTarget.setAttribute('aria-pressed',showPins);$('pins').classList.toggle('off',!showPins)};
+const clock=new THREE.Clock(),tmp=new V(),ctr=new V();
+(function tick(){
+  requestAnimationFrame(tick);
+  for(const k of['rx','ry','z'])cur[k]+=(tgt[k]-cur[k])*.14;
+  pop*=.9;root.scale.setScalar(1-.05*pop);root.rotation.set(cur.rx,cur.ry,0);camera.position.z=cur.z;camera.lookAt(0,0,0);root.updateMatrixWorld();
+  if(group&&group.userData.anim)group.userData.anim(clock.getElapsedTime());
+  renderer.render(scene,camera);
+  if(group&&showPins){const W=stage.clientWidth,H=stage.clientHeight,ps=$('pins').children,L=ORGANS[curId].labels,dc=camera.position.length();
+    L.forEach((l,i)=>{tmp.set(l[1],l[2],l[3]);group.localToWorld(tmp);const d=tmp.distanceTo(camera.position);tmp.project(camera);
+      ps[i].style.transform=`translate(${(tmp.x*.5+.5)*W+8}px,${(-tmp.y*.5+.5)*H-11}px)`;ps[i].style.opacity=d>dc+.1?0:1})}
+})();
+
+/* ---------- mouse / touch ---------- */
+const ptr=new Map();let pd=0;
+cv.addEventListener('pointerdown',e=>{ptr.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId);if(ptr.size===2){const[a,b]=[...ptr.values()];pd=Math.hypot(a[0]-b[0],a[1]-b[1])}});
+cv.addEventListener('pointermove',e=>{if(!ptr.has(e.pointerId))return;const o=ptr.get(e.pointerId);
+  if(ptr.size===2){ptr.set(e.pointerId,[e.clientX,e.clientY]);const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)tgt.z=clamp(tgt.z*pd/d,4,16);pd=d;return}
+  tgt.ry+=(e.clientX-o[0])*.008;tgt.rx=clamp(tgt.rx+(e.clientY-o[1])*.008,-1.5,1.5);ptr.set(e.pointerId,[e.clientX,e.clientY])});
+const up=e=>{ptr.delete(e.pointerId);pd=0};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();tgt.z=clamp(tgt.z*(1+e.deltaY*.001),4,16)},{passive:false});
+
+/* ---------- hand tracking ---------- */
+const video=$('cam'),ov=$('ov'),octx=ov.getContext('2d'),status=$('status');
+let hands=null,running=false,prev=null,prevDist=null;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const palm=h=>({x:(h[0].x+h[5].x+h[9].x+h[17].x)/4,y:(h[0].y+h[5].y+h[9].y+h[17].y)/4});
+const isFist=h=>[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>dist(h[t],h[0])<dist(h[p],h[0]));
+function onResults(r){
+  const hs=r.multiHandLandmarks||[];octx.clearRect(0,0,640,480);octx.fillStyle='#7CFFC4';
+  hs.forEach(h=>h.forEach(p=>{octx.beginPath();octx.arc(p.x*640,p.y*480,4,0,7);octx.fill()}));
+  if(hs.length===2){const d=dist(palm(hs[0]),palm(hs[1]));if(prevDist)tgt.z=clamp(tgt.z*Math.pow(prevDist/d,1.2),4,16);prevDist=d;prev=null;status.innerHTML='<b>Two hands:</b> zooming'}
+  else if(hs.length===1){prevDist=null;const h=hs[0],c=palm(h);
+    if(isFist(h)){prev=null;status.innerHTML='<b>Fist:</b> holding still'}
+    else{if(prev){tgt.ry-=(c.x-prev.x)*7;tgt.rx=clamp(tgt.rx+(c.y-prev.y)*5,-1.5,1.5)}prev=c;status.innerHTML='<b>One hand:</b> rotating'}}
+  else{prev=prevDist=null;status.textContent='No hand in view. Hold your hand up to the camera.'}
+}
+async function loop(){if(!running)return;if(video.readyState>=2){try{await hands.send({image:video})}catch(e){}}requestAnimationFrame(loop)}
+async function startCam(){
+  if(typeof Hands==='undefined'){status.textContent='Hand tracking library could not load. Check your internet connection and reload.';return}
+  status.textContent='Starting camera and loading hand model…';
+  try{hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+    hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});hands.onResults(onResults);
+    video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480}});await video.play();
+    $('camwrap').style.display='block';$('cambtn').textContent='Stop hand control';$('cambtn').setAttribute('aria-pressed','true');$('hint').textContent='Hand control on';running=true;loop()
+  }catch(e){status.textContent='Camera unavailable: '+(e.message||e.name)+'. Open this page from localhost or https and allow camera access.'}
+}
+function stopCam(){running=false;prev=prevDist=null;if(video.srcObject)video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null;
+  $('camwrap').style.display='none';$('cambtn').textContent='Start hand control';$('cambtn').setAttribute('aria-pressed','false');
+  $('hint').textContent='Drag to rotate · scroll or pinch to zoom';status.textContent='Camera is off. Drag to rotate, scroll or pinch to zoom.'}
+$('cambtn').onclick=()=>running?stopCam():startCam();
+resize();show('heart');
+</script>
+</body>
+</html>
